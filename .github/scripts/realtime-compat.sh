@@ -27,8 +27,6 @@ LATEST="$(curl -fsS https://repo.packagist.org/p2/flarum/realtime.json \
   | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["packages"]["flarum/realtime"][0]["version"];')"
 [ -n "$LATEST" ] || { echo "Could not resolve latest flarum/realtime from Packagist"; exit 1; }
 echo "==> Latest flarum/realtime: $LATEST"
-# Expose the version to later workflow steps (issue title); no-op locally.
-echo "realtime_version=$LATEST" >> "${GITHUB_OUTPUT:-/dev/null}"
 
 echo "==> Creating fresh Flarum skeleton"
 cd "$WORKDIR"
@@ -38,11 +36,31 @@ rm -rf site
 composer create-project "flarum/flarum:^2.0@rc" site --no-install --no-interaction
 cd site
 
-composer config repositories.warble path "$EXT_DIR"
-composer require --no-update "linkrobins/flarum-warble:*@dev" "flarum/realtime:$LATEST"
+# Stage 0: can a forum install the latest realtime at all, without Warble?
+# A realtime pre-release can require an unreleased Flarum core (e.g.
+# realtime 2.1.0-beta.1 needs flarum/core ^2.1 while only 2.0 is tagged).
+# Nobody can run that combination yet, so it is not a Warble break: test the
+# newest realtime a released Flarum accepts instead. When Warble's own
+# constraint is what blocks a release, this probe passes and Stage 1 fails.
+TARGET="$LATEST"
+cp composer.json composer.json.orig
+composer require --no-update "flarum/realtime:$LATEST"
+if ! composer update --dry-run --no-interaction --no-progress >/dev/null 2>&1; then
+    echo "==> realtime $LATEST is not installable on any released Flarum yet; testing the newest installable realtime"
+    TARGET="*"
+fi
+mv composer.json.orig composer.json
 
-echo "==> Stage 1: composer resolution against realtime $LATEST"
+composer config repositories.warble path "$EXT_DIR"
+composer require --no-update "linkrobins/flarum-warble:*@dev" "flarum/realtime:$TARGET"
+
+echo "==> Stage 1: composer resolution against realtime $TARGET"
 composer update --no-interaction --no-progress --prefer-dist
+
+TESTED="$(composer show flarum/realtime --format=json | php -r 'echo json_decode(stream_get_contents(STDIN),true)["versions"][0];')"
+echo "==> Testing flarum/realtime $TESTED (latest on Packagist: $LATEST)"
+# Expose the tested version to later workflow steps (issue title); no-op locally.
+echo "realtime_version=$TESTED" >> "${GITHUB_OUTPUT:-/dev/null}"
 
 echo "==> Stage 2: real Flarum install"
 # Fresh database every run so the script is rerunnable locally.
@@ -92,4 +110,4 @@ done
 php flarum extension:enable linkrobins-warble
 php flarum info
 
-echo "==> COMPATIBLE: flarum-warble @ $(git -C "$EXT_DIR" rev-parse --short HEAD 2>/dev/null || echo 'local') vs flarum/realtime $LATEST"
+echo "==> COMPATIBLE: flarum-warble @ $(git -C "$EXT_DIR" rev-parse --short HEAD 2>/dev/null || echo 'local') vs flarum/realtime $TESTED"
