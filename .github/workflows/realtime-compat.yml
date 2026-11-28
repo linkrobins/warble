@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       mysql:
-        image: mysql:8.0
+        image: mysql:26.10
         env:
           MYSQL_ROOT_PASSWORD: root
           MYSQL_DATABASE: flarum_compat
@@ -38,7 +38,7 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: shivammathur/setup-php@v2
         with:
